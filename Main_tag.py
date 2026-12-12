@@ -5,10 +5,11 @@
 
 # Import libraries
 # # import time
-import os
-import pandas as pd
+#import os
+#import pandas as pd
 import mod_lcl_ops
 import mod_tagger
+import mod_musicbrainz
 
 # read inputs
 print('\n    Tagger has started...')
@@ -26,15 +27,14 @@ df1 = mod_lcl_ops.process_albums(df1)
 df1 = mod_lcl_ops.process_year(df1)
 
 #df1.to_excel('trial_folder1.xlsx')
+# Retrieve MusicBrainz genres
 
-# load lastfm later to bypass wait time
-import mod_lastfm
-# Send table to lastfm and write tags
-df1 = mod_lastfm.add_genres(df1)
-#df1.to_excel('trial_lastfm1.xlsx')
-df1 = mod_lastfm.add_similar_artists(df1)
-#df1 = mod_lastfm.add_album_year(df1) # No viable method in api for year data
-#df1.to_excel('trial_lastfm2.xlsx')
+df1 = mod_musicbrainz.add_genres(df1)
+
+# Retrieve MusicBrainz album years
+
+df1 = mod_musicbrainz.add_album_year(df1)
+df1 = mod_musicbrainz.update_years(df1)
 
 # Rename artist tag and folder (core prog etc)
 df1 = mod_lcl_ops.assg_genre(df1)
