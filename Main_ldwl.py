@@ -2,6 +2,7 @@
 # coding: utf-8
 
 
+import os
 import threading
 from queue import Queue
 
@@ -12,81 +13,59 @@ import mod_tagger
 import mod_photos
 
 
-# ---------------------------------------------------------
-# Configuration
-# ---------------------------------------------------------
-
 music_folder = "/home/caser/Music/YTmusic/"
 link_file = "/home/caser/Documents/110_Shared2a/Dwnl music links.txt"
-
 NUM_WORKERS = 3
 
 
-print("\n    YTmusic_multi_link_downloader has started.")
-print(f"    Download path: {music_folder}")
+print("\n    YTmusic multi-link downloader has started...")
 
+if not os.path.isdir(music_folder):
+    raise FileNotFoundError(f"Music folder not found: {music_folder}")
 
-# ---------------------------------------------------------
-# Read links and download
-# ---------------------------------------------------------
+if not os.path.isfile(link_file):
+    raise FileNotFoundError(f"Link file not found: {link_file}")
+
 
 links = mod_lcl_ops.read_links(link_file)
 
-q = Queue()
+if not links:
+    print("    No download links found.")
+else:
+    q = Queue()
 
-for link in links:
-    q.put(link)
+    for link in links:
+        q.put(link)
 
-threads = []
+    threads = []
 
-try:
-    print("    Download phase has started...")
+    try:
+        for _ in range(NUM_WORKERS):
+            thread = threading.Thread(
+                target=mod_down.worker,
+                args=(q,),
+                daemon=True
+            )
+            thread.start()
+            threads.append(thread)
 
-    for _ in range(NUM_WORKERS):
-        t = threading.Thread(
-            target=mod_down.worker,
-            args=(q,),
-            daemon=True
-        )
-        t.start()
-        threads.append(t)
+        q.join()
 
-    q.join()
+    except KeyboardInterrupt:
+        print("\n    Download interrupted.")
 
-except KeyboardInterrupt:
-    print("\n    Download process interrupted.")
+    finally:
+        for _ in threads:
+            q.put(None)
 
-finally:
-    for _ in threads:
-        q.put(None)
-
-    for t in threads:
-        t.join()
-
-print("    Download phase completed.")
-
-
-# ---------------------------------------------------------
-# Wait for user confirmation
-# ---------------------------------------------------------
-
-input("\n    Press enter to revise tags and folders...\n")
+        for thread in threads:
+            thread.join()
 
 
-# ---------------------------------------------------------
-# Scan and process local collection
-# ---------------------------------------------------------
-
-df1 = mod_lcl_ops.walk_folder(music_folder)
-
-df1 = mod_lcl_ops.process_artists(df1)
-df1 = mod_lcl_ops.process_albums(df1)
-df1 = mod_lcl_ops.process_year(df1)
-
-
-# ---------------------------------------------------------
-# Download artist and album photos
-# ---------------------------------------------------------
+input(
+    "\n    Press Enter to scrape photos, write tags "
+    "and rename folders..."
+)
 
 mod_photos.scrape_music_photos(
     genre_path=music_folder,
@@ -94,27 +73,19 @@ mod_photos.scrape_music_photos(
     export_excel=True
 )
 
+df1 = mod_lcl_ops.walk_folder(music_folder)
 
-# ---------------------------------------------------------
-# Retrieve album years from YouTube Music
-# ---------------------------------------------------------
+if df1.empty:
+    print("    No MP3 files found.")
+else:
+    df1 = mod_lcl_ops.process_artists(df1)
+    df1 = mod_lcl_ops.process_albums(df1)
+    df1 = mod_lcl_ops.process_year(df1)
 
-df1 = mod_net_ops.add_album_year(df1)
-df1 = mod_net_ops.update_years(df1)
+    df1 = mod_net_ops.add_album_year(df1)
+    df1 = mod_net_ops.update_years(df1)
 
+    mod_tagger.write_tags(df1)
+    mod_lcl_ops.rename_path(df1, music_folder)
 
-# ---------------------------------------------------------
-# Write ID3 tags
-# ---------------------------------------------------------
-
-mod_tagger.write_tags(df1)
-
-
-# ---------------------------------------------------------
-# Rename artist and album folders
-# ---------------------------------------------------------
-
-mod_lcl_ops.rename_path(df1, music_folder)
-
-
-print("\n    Code is finished.\n")
+    print("\n    Code is finished.")

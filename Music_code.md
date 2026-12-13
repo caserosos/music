@@ -310,7 +310,7 @@
         - open MP3 file
         - create ID3 tags if missing
         - write TPE1 Artist
-        - write TPE2 Assg_artist
+        - write TPE2 Artist
         - write TALB Album
         - write TRCK Track_no
         - write TDRC Year
