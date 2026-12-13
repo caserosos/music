@@ -20,33 +20,57 @@ _artist_cache = {}
 _release_cache = {}
 
 
-def mb_request(endpoint, params=None):
-    global _last_request
 
-    elapsed = time.monotonic() - _last_request
-    if elapsed < 1.1:
-        time.sleep(1.1 - elapsed)
+def mb_request(endpoint, params=None, retries=1):
+    global _last_request
 
     if params is None:
         params = {}
 
+    params = params.copy()
     params["fmt"] = "json"
 
     url = API_URL + endpoint + "?" + urllib.parse.urlencode(params)
 
-    request = urllib.request.Request(
-        url,
-        headers={"User-Agent": USER_AGENT}
-    )
+    for attempt in range(retries):
+        elapsed = time.monotonic() - _last_request
 
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        if elapsed < 1.1:
+            time.sleep(1.1 - elapsed)
+
+        request = urllib.request.Request(
+            url,
+            headers={"User-Agent": USER_AGENT}
+        )
+
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                _last_request = time.monotonic()
+                return json.loads(response.read().decode("utf-8"))
+
+        except urllib.error.HTTPError as error:
             _last_request = time.monotonic()
-            return json.loads(response.read().decode("utf-8"))
 
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
-        print(f"MusicBrainz request failed: {error}")
-        return None
+            if error.code not in (429, 500, 502, 503, 504):
+                print(f"MusicBrainz HTTP error: {error.code}")
+                return None
+
+            wait = 0.5 ** (attempt + 1)
+
+            print(
+                f"MusicBrainz HTTP {error.code}. "
+                f"Retrying in {wait}s ({attempt + 1}/{retries})"
+            )
+
+            time.sleep(wait)
+
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
+            print(f"MusicBrainz request failed: {error}")
+            time.sleep(2 ** (attempt + 1))
+
+    print(f"MusicBrainz request abandoned: {endpoint}")
+    return None
+
 
 
 def search_artist(artist):
