@@ -1,6 +1,6 @@
+
 #!/usr/bin/env /home/caser/PyVEnv/Py313/bin/python3
 # coding: utf-8
-
 
 import os
 import threading
@@ -18,13 +18,13 @@ link_file = "/home/caser/Documents/110_Shared2a/Dwnl music links.txt"
 NUM_WORKERS = 3
 
 
-print("\n    YTmusic multi-link downloader has started...")
+print("\n    Downloader started...", flush=True)
 
 if not os.path.isdir(music_folder):
-    raise FileNotFoundError(f"Music folder not found: {music_folder}")
+    raise FileNotFoundError(music_folder)
 
 if not os.path.isfile(link_file):
-    raise FileNotFoundError(f"Link file not found: {link_file}")
+    raise FileNotFoundError(link_file)
 
 
 links = mod_lcl_ops.read_links(link_file)
@@ -62,10 +62,10 @@ else:
             thread.join()
 
 
-input(
-    "\n    Press Enter to scrape photos, write tags "
-    "and rename folders..."
-)
+input("\n    Press Enter to continue...")
+
+
+print("    Scraping photos...", flush=True)
 
 mod_photos.scrape_music_photos(
     genre_path=music_folder,
@@ -73,19 +73,31 @@ mod_photos.scrape_music_photos(
     export_excel=True
 )
 
+
+print("    Scanning music...", flush=True)
+
 df1 = mod_lcl_ops.walk_folder(music_folder)
 
 if df1.empty:
     print("    No MP3 files found.")
+
 else:
+    print("    Processing names...", flush=True)
+
     df1 = mod_lcl_ops.process_artists(df1)
     df1 = mod_lcl_ops.process_albums(df1)
     df1 = mod_lcl_ops.process_year(df1)
 
-    df1 = mod_net_ops.add_album_year(df1)
+    print("    YouTube Music lookup...", flush=True)
+
+    ytmusic = mod_net_ops.init_ytmusic()
+    df1 = mod_net_ops.add_album_year(df1, ytmusic)
     df1 = mod_net_ops.update_years(df1)
 
+    print("    Writing tags...", flush=True)
     mod_tagger.write_tags(df1)
+
+    print("    Renaming folders...", flush=True)
     mod_lcl_ops.rename_path(df1, music_folder)
 
-    print("\n    Code is finished.")
+    print("\n    Finished.", flush=True)

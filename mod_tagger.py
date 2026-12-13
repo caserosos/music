@@ -1,10 +1,13 @@
+
 #!/usr/bin/env /home/caser/PyVEnv/Py313/bin/python3
 # coding: utf-8
 
-
 import os
 import pandas as pd
-from mutagen.id3 import ID3, TPE1, TPE2, TALB, TRCK, TDRC
+
+from mutagen.id3 import (
+    ID3, TPE1, TPE2, TALB, TRCK, TDRC, TPOS
+)
 from mutagen.mp3 import MP3
 
 
@@ -15,7 +18,8 @@ def write_tags(df1):
         "Artist",
         "Album",
         "Track_no",
-        "Year"
+        "Year",
+        "Disc_no"
     ]
 
     missing = [
@@ -51,6 +55,7 @@ def write_tags(df1):
             album = row["Album"]
             track_no = row["Track_no"]
             year = row["Year"]
+            disc_no = row["Disc_no"]
 
             if pd.notna(artist) and str(artist).strip():
                 artist = str(artist).strip()
@@ -62,6 +67,9 @@ def write_tags(df1):
 
             if pd.notna(track_no) and str(track_no).strip():
                 tags.add(TRCK(encoding=3, text=str(track_no).strip()))
+
+            if pd.notna(disc_no) and str(disc_no).strip():
+                tags.add(TPOS(encoding=3, text=str(disc_no).strip()))
 
             if pd.notna(year):
                 year = str(year).strip()

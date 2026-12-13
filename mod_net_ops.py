@@ -144,6 +144,9 @@ def search_album(ytmusic, artist_name, album_name):
     if not artist_name or not album_name:
         return None
 
+    if normalize_name(album_name) in ("", "no name"):
+        return None
+
     try:
         query = f"{artist_name} {album_name}"
 
@@ -155,13 +158,13 @@ def search_album(ytmusic, artist_name, album_name):
         target_album = normalize_name(album_name)
         target_artist = normalize_name(artist_name)
 
-        exact_matches = [
-            result for result in results
-            if normalize_name(result.get("title")) == target_album
-            and result.get("browseId")
-        ]
+        for result in results:
+            if not result.get("browseId"):
+                continue
 
-        for result in exact_matches:
+            if normalize_name(result.get("title")) != target_album:
+                continue
+
             artists = result.get("artists") or []
 
             if any(
@@ -178,6 +181,7 @@ def search_album(ytmusic, artist_name, album_name):
             f"{album_name} - {exc}"
         )
         return None
+
 
 
 def get_album(ytmusic, album_id):
@@ -272,11 +276,12 @@ def get_album_year(ytmusic, artist_name, album_name):
 # Add album years to DataFrame
 # ---------------------------------------------------------
 
+
 def add_album_year(df1, ytmusic=None):
     """
     Add an Album_year column using YouTube Music.
 
-    Requires Artist and Album columns.
+    Skips albums named 'no_name' and missing album names.
     """
 
     if df1 is None or df1.empty:
@@ -312,13 +317,21 @@ def add_album_year(df1, ytmusic=None):
         if pd.isna(artist_name) or pd.isna(album_name):
             continue
 
+        artist_name = str(artist_name).strip()
+        album_name = str(album_name).strip()
+
+        if not artist_name or normalize_name(album_name) in (
+            "",
+            "no name"
+        ):
+            continue
+
         cache_key = (
             normalize_name(artist_name),
             normalize_name(album_name)
         )
 
         if cache_key not in year_cache:
-
             year_cache[cache_key] = get_album_year(
                 ytmusic,
                 artist_name,
@@ -328,6 +341,7 @@ def add_album_year(df1, ytmusic=None):
         df1.at[index, "Album_year"] = year_cache[cache_key]
 
     return df1
+
 
 
 # ---------------------------------------------------------
