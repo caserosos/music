@@ -3,6 +3,7 @@
 # coding: utf-8
 
 import os
+import re
 import pandas as pd
 
 from mutagen.id3 import (
@@ -51,6 +52,10 @@ def write_tags(df1):
 
             tags = audio.tags
 
+            # Remove existing values before writing updated tags.
+            for frame in ("TPE1", "TPE2", "TALB", "TRCK", "TDRC", "TPOS"):
+                tags.delall(frame)
+
             artist = row["Artist"]
             album = row["Album"]
             track_no = row["Track_no"]
@@ -63,19 +68,37 @@ def write_tags(df1):
                 tags.add(TPE2(encoding=3, text=artist))
 
             if pd.notna(album) and str(album).strip():
-                tags.add(TALB(encoding=3, text=str(album).strip()))
+                tags.add(TALB(
+                    encoding=3,
+                    text=str(album).strip()
+                ))
 
             if pd.notna(track_no) and str(track_no).strip():
-                tags.add(TRCK(encoding=3, text=str(track_no).strip()))
+                track_no = str(track_no).strip()
+
+                if re.fullmatch(r"\d+", track_no):
+                    tags.add(TRCK(
+                        encoding=3,
+                        text=str(int(track_no))
+                    ))
 
             if pd.notna(disc_no) and str(disc_no).strip():
-                tags.add(TPOS(encoding=3, text=str(disc_no).strip()))
+                disc_no = str(disc_no).strip()
+
+                if re.fullmatch(r"\d+", disc_no):
+                    tags.add(TPOS(
+                        encoding=3,
+                        text=str(int(disc_no))
+                    ))
 
             if pd.notna(year):
                 year = str(year).strip()
 
-                if year not in ("", "9999", "nan", "None"):
-                    tags.add(TDRC(encoding=3, text=year))
+                if re.fullmatch(r"(?:19|20)\d{2}", year):
+                    tags.add(TDRC(
+                        encoding=3,
+                        text=year
+                    ))
 
             audio.save()
 

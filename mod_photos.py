@@ -1,12 +1,14 @@
+
 #!/usr/bin/env /home/caser/PyVEnv/Py313/bin/python3
 # coding: utf-8
+
 import logging
 from pathlib import Path
 from io import BytesIO
 
 import pandas as pd
 import requests
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 
 import mod_lcl_ops
 import mod_net_ops
@@ -50,6 +52,7 @@ def find_existing_photo(folder):
 
     for name in preferred:
         candidate = folder / name
+
         if candidate.is_file():
             return candidate
 
@@ -108,6 +111,11 @@ def download_photo(url, destination):
         image.load()
         image = image.convert("RGB")
 
+        destination.parent.mkdir(
+            parents=True,
+            exist_ok=True
+        )
+
         image.save(
             destination,
             format="JPEG",
@@ -117,7 +125,12 @@ def download_photo(url, destination):
 
         return True
 
-    except Exception as exc:
+    except (
+        requests.RequestException,
+        UnidentifiedImageError,
+        OSError,
+        ValueError
+    ) as exc:
         logger.warning(
             "Image download failed: %s - %s",
             destination,
@@ -272,10 +285,10 @@ def get_folder_paths(music_folder, row):
     Resolve original artist and album folder paths.
 
     Artist:
-        Genre/Artist_folder
+        Music_folder/Artist_folder
 
     Album:
-        Genre/Artist_folder/Album_folder/Sublevel_folders
+        Music_folder/Artist_folder/Album_folder
     """
 
     artist_path = (
@@ -289,11 +302,6 @@ def get_folder_paths(music_folder, row):
         return artist_path, None
 
     album_path = artist_path / str(album_folder)
-
-    sublevels = row.get("Sublevel_folders", "")
-
-    if pd.notna(sublevels) and str(sublevels).strip():
-        album_path = album_path / str(sublevels)
 
     return artist_path, album_path
 
@@ -343,7 +351,8 @@ def export_photo_report(df, music_folder):
 def scrape_music_photos(
     genre_path,
     skip_existing=SKIP_EXISTING,
-    export_excel=True
+    export_excel=True,
+    ytmusic=None
 ):
     """
     Main photo scraper.
@@ -389,7 +398,6 @@ def scrape_music_photos(
     required = [
         "Artist_folder",
         "Album_folder",
-        "Sublevel_folders",
         "Artist",
         "Album",
         "Fullpath"
@@ -412,10 +420,11 @@ def scrape_music_photos(
     df = df1.drop_duplicates(
         subset=[
             "Artist_folder",
-            "Album_folder",
-            "Sublevel_folders"
+            "Album_folder"
         ]
     ).copy()
+
+    df = df.reset_index(drop=True)
 
     df["Artist_Photo"] = False
     df["Artist_Photo_Path"] = None
@@ -426,7 +435,8 @@ def scrape_music_photos(
     # 5. Initialize YouTube Music through mod_net_ops
     # -----------------------------------------------------
 
-    ytmusic = mod_net_ops.init_ytmusic()
+    if ytmusic is None:
+        ytmusic = mod_net_ops.init_ytmusic()
 
     artist_cache = {}
     album_cache = {}

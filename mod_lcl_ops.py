@@ -15,34 +15,69 @@ def read_links(file_path):
 # Scan music folders
 # ---------------------------------------------------------
 
-
-def _get_disc_number(album_folder, sublevel):
+def _disc_marker(value):
     """Detect disc numbers from common folder naming conventions."""
 
-    text = f"{album_folder or ''}/{sublevel or ''}"
-
-    patterns = [
-        r'\b(?:cd|disc|disk|volume|vol|part|pt)\.?\s*0*(\d+)\b',
-        r'\b0*(\d+)\s*(?:cd|disc|disk|volume|vol)\b',
-        r'\b(?:cd|disc|disk|volume|vol|part|pt)\s*(one|two|three|four)\b',
-    ]
+    text = str(value or "").strip()
 
     number_words = {
         "one": "1",
         "two": "2",
         "three": "3",
-        "four": "4"
+        "four": "4",
+        "five": "5",
+        "six": "6",
+        "seven": "7",
+        "eight": "8",
+        "nine": "9",
+        "ten": "10"
     }
 
+    patterns = [
+        r'^(?:cd|disc|disk|volume|vol|part|pt)[\s._-]*0*(\d+)$',
+        r'^0*(\d+)[\s._-]*(?:cd|disc|disk|volume|vol)$',
+        r'^(?:cd|disc|disk|volume|vol|part|pt)[\s._-]*(one|two|three|four|five|six|seven|eight|nine|ten)$',
+    ]
+
     for pattern in patterns:
-        match = re.search(pattern, text, flags=re.IGNORECASE)
+        match = re.match(pattern, text, flags=re.IGNORECASE)
 
         if match:
             value = match.group(1).lower()
-            return number_words.get(value, str(int(value)) if value.isdigit() else None)
+
+            if value in number_words:
+                return number_words[value]
+
+            return str(int(value))
 
     return None
 
+
+def _get_disc_number(album_folder, sublevel):
+    """Detect disc numbers from album and sublevel folders."""
+
+    album = str(album_folder or "").strip()
+
+    match = re.search(
+        r'[\s._-]+(cd|disc|disk|volume|vol|part|pt)[\s._-]*(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*$',
+        album,
+        flags=re.IGNORECASE
+    )
+
+    if match:
+        marker = _disc_marker(
+            f"{match.group(1)} {match.group(2)}"
+        )
+        if marker:
+            return marker
+
+    for folder in str(sublevel or "").split(os.sep):
+        disc_no = _disc_marker(folder)
+
+        if disc_no:
+            return disc_no
+
+    return None
 
 
 def walk_folder(music_folder):
@@ -72,10 +107,39 @@ def walk_folder(music_folder):
                 sublevel
             )
 
+            disc_subfolders = []
+
+            for folder in sublevel.split(os.sep):
+                if not folder:
+                    continue
+
+                if _disc_marker(folder):
+                    break
+
+                disc_subfolders.append(folder)
+
+            if disc_no:
+                disc_folder_index = next(
+                    (
+                        i for i, folder in enumerate(
+                            sublevel.split(os.sep)
+                        )
+                        if _disc_marker(folder)
+                    ),
+                    None
+                )
+
+                if disc_folder_index is not None:
+                    disc_subfolders = sublevel.split(os.sep)[
+                        disc_folder_index + 1:
+                    ]
+
             records.append({
                 "Artist_folder": artist_folder,
                 "Album_folder": album_folder,
                 "Sublevel_folders": sublevel,
+                "Disc_subfolders": os.path.join(*disc_subfolders)
+                if disc_subfolders else "",
                 "Trackname": file,
                 "Fullpath": fullpath,
                 "Extension": ext,
@@ -87,6 +151,7 @@ def walk_folder(music_folder):
         "Artist_folder",
         "Album_folder",
         "Sublevel_folders",
+        "Disc_subfolders",
         "Trackname",
         "Fullpath",
         "Extension",
@@ -156,15 +221,13 @@ def process_albums(df1):
 
         album = unidecode(str(album)).strip()
 
-        # Remove trailing CD / Disc suffix.
         album = re.sub(
-            r'\s*[-–—]?\s*[\(\[]?\s*(?:CD|Disc|Disk)\s*0*\d+\s*[\)\]]?\s*$',
+            r'\s*[-–—]?\s*[\(\[]?\s*(?:CD|Disc|Disk|Volume|Vol|Part|Pt)[\s._-]*(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*[\)\]]?\s*$',
             '',
             album,
             flags=re.IGNORECASE
         ).strip()
 
-        # Remove matching Artist - Year prefix.
         prefix = (
             r'^\s*' + re.escape(artist) +
             r'\s+-\s+((?:19|20)\d{2}|9999)\s+-\s*'
@@ -238,41 +301,7 @@ def _unique_destination(path):
         counter += 1
 
 
-def _merge_folder(source, destination):
-    if not os.path.isdir(source):
-        return
-
-    os.makedirs(destination, exist_ok=True)
-
-    for item in os.listdir(source):
-        src = os.path.join(source, item)
-        dst = os.path.join(destination, item)
-
-        if os.path.isdir(src) and os.path.isdir(dst):
-            _merge_folder(src, dst)
-
-        elif os.path.exists(dst):
-            safe_dst = _unique_destination(dst)
-            shutil.move(src, safe_dst)
-            print(f"    Kept duplicate as: {safe_dst}")
-
-        else:
-            shutil.move(src, dst)
-
-    os.rmdir(source)
-
-
-# ---------------------------------------------------------
-# Rename and standardize folders
-# ---------------------------------------------------------
-
-def rename_path(df1, music_folder):
-    print("\n    Folder renaming started...")
-
-    if df1.empty:
-        print("    No files found.")
-        return
-
+def _build_move_plan(df1, music_folder):
     df1 = df1.copy()
 
     df1["new_alb"] = (
@@ -281,125 +310,170 @@ def rename_path(df1, music_folder):
         df1["Album"].astype(str)
     )
 
-    # Rename artist folders.
-    artist_map = df1[
-        ["Artist_folder", "Artist"]
-    ].drop_duplicates()
+    plan = []
 
-    for _, row in artist_map.iterrows():
-        old = os.path.join(
-            music_folder,
-            row["Artist_folder"]
-        )
+    album_groups = df1.groupby(
+        ["Artist", "new_alb"],
+        dropna=False
+    )
 
-        new = os.path.join(
-            music_folder,
-            row["Artist"]
-        )
+    multi_disc_albums = set()
 
-        try:
-            if not os.path.isdir(old) or old == new:
-                continue
+    for (artist, album), group in album_groups:
+        discs = set(group["Disc_no"].astype(str))
 
-            if os.path.exists(new):
-                _merge_folder(old, new)
-            else:
-                os.rename(old, new)
+        if len(discs) > 1:
+            multi_disc_albums.add((artist, album))
 
-            print(
-                f"    Artist: {row['Artist_folder']} -> "
-                f"{row['Artist']}"
-            )
-
-        except OSError as error:
-            print(f"    Artist rename failed: {error}")
-
-    # Rename or merge album folders.
-    album_map = df1[
-        ["Artist", "Album_folder", "Year", "Album", "new_alb"]
-    ].drop_duplicates()
-
-    for _, row in album_map.iterrows():
-        artist_path = os.path.join(
-            music_folder,
-            row["Artist"]
-        )
-
-        old = os.path.join(
-            artist_path,
-            row["Album_folder"]
-        )
-
-        new = os.path.join(
-            artist_path,
-            row["new_alb"]
-        )
-
-        try:
-            if not os.path.isdir(old) or old == new:
-                continue
-
-            if os.path.exists(new):
-                _merge_folder(old, new)
-            else:
-                os.rename(old, new)
-
-            print(
-                f"    Album: {row['Album_folder']} -> "
-                f"{row['new_alb']}"
-            )
-
-        except OSError as error:
-            print(f"    Album rename failed: {error}")
-
-    # Move tracks into standardized CD folders.
     for _, row in df1.iterrows():
-        album_path = os.path.join(
-            music_folder,
-            row["Artist"],
-            row["new_alb"]
-        )
+        source = row["Fullpath"]
 
-        source = os.path.join(
-            album_path,
-            row["Sublevel_folders"],
-            row["Trackname"]
-        )
+        if not isinstance(source, str):
+            continue
 
         if not os.path.isfile(source):
             continue
 
-        if row["Disc_folder"]:
+        artist = str(row["Artist"]).strip()
+        album = str(row["new_alb"]).strip()
+        disc_no = str(row["Disc_no"]).strip() or "1"
+
+        album_path = os.path.join(
+            music_folder,
+            artist,
+            album
+        )
+
+        has_disc_folder = (
+            bool(row["Disc_folder"]) or
+            (artist, album) in multi_disc_albums
+        )
+
+        destination_folder = album_path
+
+        if has_disc_folder:
             destination_folder = os.path.join(
-                album_path,
-                f"CD {row['Disc_no']}"
-            )
-        else:
-            destination_folder = os.path.join(
-                album_path,
-                row["Sublevel_folders"]
+                destination_folder,
+                f"CD {disc_no}"
             )
 
-        os.makedirs(destination_folder, exist_ok=True)
+        subfolders = row.get("Disc_subfolders", "")
+
+        if isinstance(subfolders, str) and subfolders.strip():
+            destination_folder = os.path.join(
+                destination_folder,
+                subfolders
+            )
 
         destination = os.path.join(
             destination_folder,
             row["Trackname"]
         )
 
+        plan.append({
+            "source": source,
+            "destination": destination,
+            "artist": artist,
+            "album": album,
+            "disc_no": disc_no
+        })
+
+    return plan
+
+
+# ---------------------------------------------------------
+# Preview folder changes
+# ---------------------------------------------------------
+
+def preview_rename(df1, music_folder):
+    print("\n    Folder renaming preview...")
+
+    if df1.empty:
+        print("    No files found.")
+        return []
+
+    plan = _build_move_plan(df1, music_folder)
+
+    for item in plan:
+        if os.path.normpath(item["source"]) == os.path.normpath(
+            item["destination"]
+        ):
+            continue
+
+        print(
+            f"\n    {item['source']}\n"
+            f"        -> {item['destination']}"
+        )
+
+    print(f"\n    Files in preview: {len(plan)}")
+    print("    No files moved.")
+
+    return plan
+
+
+# ---------------------------------------------------------
+# Rename and standardize folders
+# ---------------------------------------------------------
+
+def rename_path(df1, music_folder, preview=True):
+    if df1.empty:
+        print("    No files found.")
+        return
+
+    plan = preview_rename(df1, music_folder)
+
+    if preview:
+        return
+
+    print("\n    Folder renaming started...")
+
+    moved = 0
+    failed = 0
+
+    for item in plan:
+        source = item["source"]
+        destination = item["destination"]
+
+        if not os.path.isfile(source):
+            print(f"    File not found: {source}")
+            failed += 1
+            continue
+
         if os.path.normpath(source) == os.path.normpath(destination):
             continue
 
-        if os.path.exists(destination):
-            destination = _unique_destination(destination)
-
         try:
+            os.makedirs(
+                os.path.dirname(destination),
+                exist_ok=True
+            )
+
+            if os.path.exists(destination):
+                destination = _unique_destination(destination)
+
             shutil.move(source, destination)
+            moved += 1
 
         except OSError as error:
             print(
                 f"    Track move failed: "
-                f"{row['Trackname']}: {error}"
+                f"{source}: {error}"
             )
+            failed += 1
 
+    for root, dirs, files in os.walk(
+        music_folder,
+        topdown=False
+    ):
+        if root == music_folder:
+            continue
+
+        try:
+            if not os.listdir(root):
+                os.rmdir(root)
+        except OSError:
+            pass
+
+    print(f"\n    Files moved: {moved}")
+    print(f"    Files not moved: {failed}")
     print("\n    Folder renaming completed.")

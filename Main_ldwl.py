@@ -43,7 +43,7 @@ else:
         for _ in range(NUM_WORKERS):
             thread = threading.Thread(
                 target=mod_down.worker,
-                args=(q,),
+                args=(q, music_folder),
                 daemon=True
             )
             thread.start()
