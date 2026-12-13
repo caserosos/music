@@ -32,7 +32,10 @@ def write_tags(df1):
 
         file_path = row["Fullpath"]
 
-        if not isinstance(file_path, str) or not os.path.isfile(file_path):
+        if (
+            not isinstance(file_path, str)
+            or not os.path.isfile(file_path)
+        ):
             print(f"File not found: {file_path}")
             continue
 
@@ -44,23 +47,27 @@ def write_tags(df1):
 
             tags = audio.tags
 
-            artist = str(row["Artist"]).strip()
-            album = str(row["Album"]).strip()
-            track_no = str(row["Track_no"]).strip()
-            year = str(row["Year"]).strip()
+            artist = row["Artist"]
+            album = row["Album"]
+            track_no = row["Track_no"]
+            year = row["Year"]
 
-            if artist:
+            if pd.notna(artist) and str(artist).strip():
+                artist = str(artist).strip()
                 tags.add(TPE1(encoding=3, text=artist))
                 tags.add(TPE2(encoding=3, text=artist))
 
-            if album:
-                tags.add(TALB(encoding=3, text=album))
+            if pd.notna(album) and str(album).strip():
+                tags.add(TALB(encoding=3, text=str(album).strip()))
 
-            if track_no and track_no.lower() != "nan":
-                tags.add(TRCK(encoding=3, text=track_no))
+            if pd.notna(track_no) and str(track_no).strip():
+                tags.add(TRCK(encoding=3, text=str(track_no).strip()))
 
-            if year and year != "9999" and year.lower() != "nan":
-                tags.add(TDRC(encoding=3, text=year))
+            if pd.notna(year):
+                year = str(year).strip()
+
+                if year not in ("", "9999", "nan", "None"):
+                    tags.add(TDRC(encoding=3, text=year))
 
             audio.save()
 

@@ -1,5 +1,7 @@
 #!/usr/bin/env /home/caser/PyVEnv/Py313/bin/python3
 # coding: utf-8
+
+
 import re
 import unicodedata
 
@@ -132,19 +134,18 @@ def get_artist_albums(ytmusic, artist_id):
 # Album lookup
 # ---------------------------------------------------------
 
+
 def search_album(ytmusic, artist_name, album_name):
     """
-    Search YouTube Music for an album.
-
-    Returns an exact album-title match, preferably matching
-    the artist as well. Returns None if no suitable result exists.
+    Return an exact album-title and artist match.
+    Return None if the artist cannot be verified.
     """
 
-    if not album_name:
+    if not artist_name or not album_name:
         return None
 
     try:
-        query = f"{artist_name} {album_name}".strip()
+        query = f"{artist_name} {album_name}"
 
         results = ytmusic.search(
             query,
@@ -160,19 +161,16 @@ def search_album(ytmusic, artist_name, album_name):
             and result.get("browseId")
         ]
 
-        if not exact_matches:
-            return None
-
         for result in exact_matches:
             artists = result.get("artists") or []
 
-            for artist in artists:
-                if normalize_name(artist.get("name")) == target_artist:
-                    return result
+            if any(
+                normalize_name(artist.get("name")) == target_artist
+                for artist in artists
+            ):
+                return result
 
-        # If artist metadata is unavailable or differs,
-        # return the first exact album-title match.
-        return exact_matches[0]
+        return None
 
     except Exception as exc:
         print(

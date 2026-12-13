@@ -14,10 +14,9 @@ def read_links(file_path):
 def walk_folder(music_folder):
     records = []
 
-    for root, dirs, files in os.walk(music_folder):
+    for root, _, files in os.walk(music_folder):
         for file in files:
             ext = os.path.splitext(file)[1].lower()
-
             if ext != ".mp3":
                 continue
 
@@ -25,14 +24,12 @@ def walk_folder(music_folder):
             rel_path = os.path.relpath(fullpath, music_folder)
             parts = rel_path.split(os.sep)
 
-            artist = parts[0] if len(parts) > 0 else None
-            album = parts[1] if len(parts) > 1 else None
-            sublevels = "/".join(parts[2:-1]) if len(parts) > 3 else ""
-
             records.append({
-                "Artist_folder": artist,
-                "Album_folder": album,
-                "Sublevel_folders": sublevels,
+                "Artist_folder": parts[0] if len(parts) > 1 else "",
+                "Album_folder": parts[1] if len(parts) > 1 else "",
+                "Sublevel_folders": (
+                    "/".join(parts[2:-1]) if len(parts) > 3 else ""
+                ),
                 "Trackname": file,
                 "Fullpath": fullpath,
                 "Extension": ext
@@ -44,54 +41,49 @@ def walk_folder(music_folder):
     ]
 
     df1 = pd.DataFrame(records)
-
     if df1.empty:
         return pd.DataFrame(columns=columns)
 
     df1["Track_no"] = df1["Trackname"].str.extract(
         r'^(?:\D*?)\b(?:track\s*)?[\[\(\-]*?(\d{1,2})(?!\d)\b',
         flags=re.IGNORECASE
-    )
-
-    df1.loc[df1["Track_no"].isna(), "Track_no"] = "99"
+    ).fillna("99")
 
     return df1[columns]
 
 
 def process_artists(df1):
-    df1["Artist"] = df1["Artist_folder"].copy()
-
+    df1 = df1.copy()
     df1["Artist"] = (
-        df1["Artist"]
+        df1["Artist_folder"]
+        .fillna("")
+        .astype(str)
         .str.replace(r'[\[\(].*?[\]\)]', '', regex=True)
+        .str.replace(
+            r'\s*-\s*(?:topic|official|channel)\s*$',
+            '',
+            flags=re.IGNORECASE,
+            regex=True
+        )
         .str.strip()
+        .apply(unidecode)
+        .str.title()
     )
-
-    df1["Artist"] = df1["Artist"].str.replace(
-        r"-|topic|official|band|channel",
-        "",
-        flags=re.IGNORECASE,
-        regex=True
-    )
-
-    df1["Artist"] = df1["Artist"].str.strip()
 
     df1 = df1[
         (df1["Artist"] != "") &
         (df1["Artist"].str.lower() != ".mediaartlocal")
     ].reset_index(drop=True)
 
-    df1["Artist"] = df1["Artist"].apply(unidecode)
-    df1["Artist"] = df1["Artist"].str.title()
-
     return df1
 
 
 def process_albums(df1):
-    df1["Album"] = df1["Album_folder"].copy()
-
+    df1 = df1.copy()
     df1["Album"] = (
-        df1["Album"]
+        df1["Album_folder"]
+        .fillna("")
+        .astype(str)
         .apply(unidecode)
         .str.replace(
             r'^.*?(?:\b\d{4}\b)[\s\-\.\)]*',
@@ -100,30 +92,29 @@ def process_albums(df1):
         )
         .str.replace(r'^([A-Za-z]+)\d+', r'\1', regex=True)
         .str.replace(r'[^\w\s\(\)]', '', regex=True)
+        .str.replace(
+            r'\s*-\s*(?:topic|official)\s*$',
+            '',
+            flags=re.IGNORECASE,
+            regex=True
+        )
         .str.replace(r'\s+', ' ', regex=True)
         .str.strip()
+        .str.title()
     )
-
-    df1["Album"] = df1["Album"].str.replace(
-        r"topic|official|band",
-        "",
-        flags=re.IGNORECASE,
-        regex=True
-    )
-
-    df1["Album"] = df1["Album"].apply(unidecode)
-    df1["Album"] = df1["Album"].str.title()
 
     return df1
 
 
 def process_year(df1):
-    df1["Year"] = df1["Album_folder"].str.extract(
-        r'(\b\d{4}\b)',
-        expand=False
+    df1 = df1.copy()
+    df1["Year"] = (
+        df1["Album_folder"]
+        .fillna("")
+        .astype(str)
+        .str.extract(r'(\b\d{4}\b)', expand=False)
+        .fillna("9999")
     )
-
-    df1["Year"] = df1["Year"].fillna("9999")
 
     df1["Year"] = df1.groupby(
         ["Artist", "Album"]
@@ -132,8 +123,26 @@ def process_year(df1):
     return df1
 
 
+def _unique_destination(path):
+    """Return a non-existing path if the requested path is occupied."""
+    if not os.path.exists(path):
+        return path
+
+    folder, filename = os.path.split(path)
+    name, extension = os.path.splitext(filename)
+    counter = 2
+
+    while True:
+        candidate = os.path.join(
+            folder, f"{name} ({counter}){extension}"
+        )
+        if not os.path.exists(candidate):
+            return candidate
+        counter += 1
+
+
 def _merge_folder(source, destination):
-    """Move folder contents into an existing destination folder."""
+    """Merge folder contents without overwriting conflicting files."""
     if not os.path.isdir(source):
         return
 
@@ -147,7 +156,9 @@ def _merge_folder(source, destination):
             _merge_folder(src, dst)
 
         elif os.path.exists(dst):
-            print(f"    Skipped existing file: {dst}")
+            safe_dst = _unique_destination(dst)
+            shutil.move(src, safe_dst)
+            print(f"    Kept duplicate as: {safe_dst}")
 
         else:
             shutil.move(src, dst)
@@ -156,26 +167,25 @@ def _merge_folder(source, destination):
 
 
 def rename_path(df1, music_folder):
-    print("\n\n    Folder renaming started...")
+    print("\n    Folder renaming started...")
 
     if df1.empty:
         print("    No files found. Nothing to rename.")
         return
 
-    # Build new album folder names.
     df1 = df1.copy()
     df1["new_alb"] = (
-        df1["Artist"] + " - " +
-        df1["Year"] + " - " +
-        df1["Album"]
+        df1["Artist"].astype(str) + " - " +
+        df1["Year"].astype(str) + " - " +
+        df1["Album"].astype(str)
     )
 
     # Rename or merge artist folders.
-    df3 = df1.drop_duplicates(
-        subset=["Artist_folder"]
-    ).copy()
+    artist_map = df1[
+        ["Artist_folder", "Artist"]
+    ].drop_duplicates()
 
-    for _, row in df3.iterrows():
+    for _, row in artist_map.iterrows():
         old = os.path.join(music_folder, row["Artist_folder"])
         new = os.path.join(music_folder, row["Artist"])
 
@@ -188,40 +198,20 @@ def rename_path(df1, music_folder):
             else:
                 os.rename(old, new)
 
-            print(
-                f"    Renamed {row['Artist_folder']}"
-                f"\n         to {row['Artist']}"
-            )
+            print(f"    Artist: {row['Artist_folder']} -> {row['Artist']}")
 
         except OSError as error:
-            print(f"    Problem artist item: {old}: {error}")
+            print(f"    Artist rename failed: {old}: {error}")
 
     # Rename or merge album folders.
-    df2 = df1.drop_duplicates(
-        subset=[
-            "Artist_folder", "Album_folder",
-            "Year", "Album"
-        ]
-    ).copy()
+    album_map = df1[
+        ["Artist", "Album_folder", "Year", "Album", "new_alb"]
+    ].drop_duplicates()
 
-    df2 = df2.sort_values(
-        ["Artist", "Album", "Year"]
-    ).reset_index(drop=True)
-
-    for _, row in df2.iterrows():
-        artist = row["Artist"]
-
-        old = os.path.join(
-            music_folder,
-            artist,
-            row["Album_folder"]
-        )
-
-        new = os.path.join(
-            music_folder,
-            artist,
-            row["new_alb"]
-        )
+    for _, row in album_map.iterrows():
+        artist_path = os.path.join(music_folder, row["Artist"])
+        old = os.path.join(artist_path, row["Album_folder"])
+        new = os.path.join(artist_path, row["new_alb"])
 
         try:
             if not os.path.isdir(old) or old == new:
@@ -229,15 +219,12 @@ def rename_path(df1, music_folder):
 
             if os.path.exists(new):
                 _merge_folder(old, new)
-                print(f"    Merged album folder: {row['Album_folder']}")
             else:
                 os.rename(old, new)
-                print(
-                    f"    Renamed {row['Album_folder']}"
-                    f"\n         to {row['new_alb']}"
-                )
+
+            print(f"    Album: {row['Album_folder']} -> {row['new_alb']}")
 
         except OSError as error:
-            print(f"    Problem album item: {old}: {error}")
+            print(f"    Album rename failed: {old}: {error}")
 
-    print("\n    Renaming finished.")
+    print("\n    Folder renaming completed.")

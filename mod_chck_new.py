@@ -126,6 +126,7 @@ def get_artist_albums(ytmusic, artist_name):
 # Build online collection
 # ---------------------------------------------------------
 
+
 def build_online_collection(df1, ytmusic=None):
     """
     Retrieve online albums for all unique local artists.
@@ -175,8 +176,15 @@ def build_online_collection(df1, ytmusic=None):
                 continue
 
             album_id = album.get("browseId")
-
             album_year = mod_net_ops.extract_year(album)
+
+            # Retrieve full album details if the year is missing.
+            if not album_year:
+                album_year = mod_net_ops.get_album_year(
+                    ytmusic,
+                    artist_name,
+                    album_name
+                )
 
             records.append({
                 "Artist": artist_name,
@@ -196,6 +204,7 @@ def build_online_collection(df1, ytmusic=None):
         ).reset_index(drop=True)
 
     return df_online
+
 
 
 # ---------------------------------------------------------
