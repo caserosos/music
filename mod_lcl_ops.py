@@ -372,41 +372,117 @@ def _build_move_plan(df1, music_folder):
 
         plan.append({
             "source": source,
-            "destination": destination,
-            "artist": artist,
-            "album": album,
-            "disc_no": disc_no
+            "destination": destination
         })
 
-    return plan
+    # Include artist and album images in the move plan.
 
+    asset_sources = set()
 
-# ---------------------------------------------------------
-# Preview folder changes
-# ---------------------------------------------------------
+    def add_asset(source, destination):
+        if source in asset_sources:
+            return
 
-def preview_rename(df1, music_folder):
-    print("\n    Folder renaming preview...")
+        if not os.path.isfile(source):
+            return
 
-    if df1.empty:
-        print("    No files found.")
-        return []
+        if os.path.splitext(source)[1].lower() == ".mp3":
+            return
 
-    plan = _build_move_plan(df1, music_folder)
+        asset_sources.add(source)
 
-    for item in plan:
-        if os.path.normpath(item["source"]) == os.path.normpath(
-            item["destination"]
-        ):
-            continue
+        plan.append({
+            "source": source,
+            "destination": destination
+        })
 
-        print(
-            f"\n    {item['source']}\n"
-            f"        -> {item['destination']}"
+    artist_groups = df1.groupby(
+        ["Artist_folder", "Artist"],
+        dropna=False
+    )
+
+    for (old_artist, new_artist), artist_group in artist_groups:
+
+        old_artist_path = os.path.join(
+            music_folder,
+            str(old_artist)
         )
 
-    print(f"\n    Files in preview: {len(plan)}")
-    print("    No files moved.")
+        new_artist_path = os.path.join(
+            music_folder,
+            str(new_artist)
+        )
+
+        if not os.path.isdir(old_artist_path):
+            continue
+
+        # Move files directly inside the artist folder.
+
+        for filename in os.listdir(old_artist_path):
+            source = os.path.join(
+                old_artist_path,
+                filename
+            )
+
+            if os.path.isfile(source):
+                destination = os.path.join(
+                    new_artist_path,
+                    filename
+                )
+
+                add_asset(source, destination)
+
+        # Move album images and other non-MP3 files.
+
+        album_groups = artist_group.groupby(
+            ["Album_folder", "new_alb"],
+            dropna=False
+        )
+
+        for (old_album, new_album), _ in album_groups:
+
+            old_album_path = os.path.join(
+                old_artist_path,
+                str(old_album)
+            )
+
+            new_album_path = os.path.join(
+                new_artist_path,
+                str(new_album)
+            )
+
+            if not os.path.isdir(old_album_path):
+                continue
+
+            for root, dirs, files in os.walk(old_album_path):
+
+                relative_path = os.path.relpath(
+                    root,
+                    old_album_path
+                )
+
+                destination_folder = (
+                    new_album_path
+                    if relative_path == "."
+                    else os.path.join(
+                        new_album_path,
+                        relative_path
+                    )
+                )
+
+                for filename in files:
+
+                    source = os.path.join(
+                        root,
+                        filename
+                    )
+
+                    destination = os.path.join(
+                        destination_folder,
+                        filename
+                    )
+
+                    add_asset(source, destination)
 
     return plan
 
@@ -415,17 +491,89 @@ def preview_rename(df1, music_folder):
 # Rename and standardize folders
 # ---------------------------------------------------------
 
-def rename_path(df1, music_folder, preview=True):
+def rename_path(df1, music_folder):
+
     if df1.empty:
         print("    No files found.")
         return
 
-    plan = preview_rename(df1, music_folder)
+    plan = _build_move_plan(df1, music_folder)
 
-    if preview:
+    print("\n    Folder renaming started...", flush=True)
+
+    moved = 0
+    failed = 0
+    skipped = 0
+
+    for item in plan:
+
+        source = item["source"]
+        destination = item["destination"]
+
+        if not os.path.isfile(source):
+            print(f"    File not found: {source}")
+            failed += 1
+            continue
+
+        if os.path.normpath(source) == os.path.normpath(destination):
+            skipped += 1
+            continue
+
+        try:
+            os.makedirs(
+                os.path.dirname(destination),
+                exist_ok=True
+            )
+
+            if os.path.exists(destination):
+                destination = _unique_destination(destination)
+
+            shutil.move(source, destination)
+            moved += 1
+
+        except OSError as error:
+            print(
+                f"    File move failed: "
+                f"{source}: {error}"
+            )
+            failed += 1
+
+    # Remove empty directories after all files have been moved.
+
+    for root, dirs, files in os.walk(
+        music_folder,
+        topdown=False
+    ):
+        if os.path.normpath(root) == os.path.normpath(music_folder):
+            continue
+
+        try:
+            if not os.listdir(root):
+                os.rmdir(root)
+
+        except OSError:
+            pass
+
+    print(f"\n    Files moved: {moved}")
+    print(f"    Files skipped: {skipped}")
+    print(f"    Files not moved: {failed}")
+    print("\n    Folder renaming completed.")
+
+
+# ---------------------------------------------------------
+# Rename and standardize folders
+# ---------------------------------------------------------
+
+def rename_path(df1, music_folder):
+    """Rename and standardize music folders."""
+
+    if df1.empty:
+        print("    No files found.")
         return
 
-    print("\n    Folder renaming started...")
+    plan = _build_move_plan(df1, music_folder)
+
+    print("\n    Folder renaming started...", flush=True)
 
     moved = 0
     failed = 0
@@ -477,3 +625,4 @@ def rename_path(df1, music_folder, preview=True):
     print(f"\n    Files moved: {moved}")
     print(f"    Files not moved: {failed}")
     print("\n    Folder renaming completed.")
+

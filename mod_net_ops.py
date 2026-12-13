@@ -357,6 +357,8 @@ def update_years(df1):
     if df1 is None or df1.empty:
         return df1
 
+    df1 = df1.copy()
+
     if "Album_year" not in df1.columns:
         return df1
 
@@ -364,7 +366,6 @@ def update_years(df1):
         df1["Year"] = "9999"
 
     for index, row in df1.iterrows():
-
         album_year = row["Album_year"]
         current_year = row["Year"]
 
@@ -386,3 +387,4 @@ def update_years(df1):
             df1.at[index, "Year"] = album_year
 
     return df1
+

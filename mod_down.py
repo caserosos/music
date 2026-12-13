@@ -17,6 +17,7 @@ def _get_ydl_options(folder):
     """Build download options for the selected music folder."""
 
     folder = os.path.abspath(folder)
+
     os.makedirs(folder, exist_ok=True)
 
     return {
@@ -27,13 +28,11 @@ def _get_ydl_options(folder):
         "windowsfilenames": True,
         "playlist_items": "1-" + playlist_cnt,
         "format": "bestaudio/best",
-        "outtmpl": (
-            os.path.join(
-                folder,
-                "%(channel)s",
-                "%(channel)s - %(release_year)s - %(album)s",
-                "%(playlist_index)02d - %(title)s.%(ext)s"
-            )
+        "outtmpl": os.path.join(
+            folder,
+            "%(channel)s",
+            "%(channel)s - %(release_year)s - %(album)s",
+            "%(playlist_index)02d - %(title)s.%(ext)s"
         ),
         "postprocessors": [
             {
@@ -55,7 +54,6 @@ def worker(q: Queue, download_folder=None):
     """Process download URLs until a shutdown signal is received."""
 
     folder = download_folder or music_folder
-    ydl_options = _get_ydl_options(folder)
 
     while True:
         url = q.get()
@@ -64,14 +62,17 @@ def worker(q: Queue, download_folder=None):
             if url is None:
                 break
 
-            print(f"    Downloading: {url}", flush=True)
+            try:
+                ydl_options = _get_ydl_options(folder)
 
-            with YoutubeDL(ydl_options) as ydl:
-                ydl.download([url])
+                print(f" Downloading: {url}", flush=True)
 
-        except Exception as error:
-            print(f"    Download failed: {url}", flush=True)
-            print(f"    Error: {error}", flush=True)
+                with YoutubeDL(ydl_options) as ydl:
+                    ydl.download([url])
+
+            except Exception as error:
+                print(f" Download failed: {url}", flush=True)
+                print(f" Error: {error}", flush=True)
 
         finally:
             q.task_done()

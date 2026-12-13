@@ -18,20 +18,25 @@ link_file = "/home/caser/Documents/110_Shared2a/Dwnl music links.txt"
 NUM_WORKERS = 3
 
 
-print("\n    Downloader started...", flush=True)
+def validate_paths():
+    """Validate required folders and files."""
 
-if not os.path.isdir(music_folder):
-    raise FileNotFoundError(music_folder)
+    if not os.path.isdir(music_folder):
+        raise FileNotFoundError(music_folder)
 
-if not os.path.isfile(link_file):
-    raise FileNotFoundError(link_file)
+    if not os.path.isfile(link_file):
+        raise FileNotFoundError(link_file)
 
 
-links = mod_lcl_ops.read_links(link_file)
+def download_music():
+    """Download music using multiple workers."""
 
-if not links:
-    print("    No download links found.")
-else:
+    links = mod_lcl_ops.read_links(link_file)
+
+    if not links:
+        print("    No download links found.")
+        return
+
     q = Queue()
 
     for link in links:
@@ -62,26 +67,29 @@ else:
             thread.join()
 
 
-input("\n    Press Enter to continue...")
+def scrape_photos():
+    """Scrape artist and album photos."""
+
+    print("    Scraping photos...", flush=True)
+
+    mod_photos.scrape_music_photos(
+        genre_path=music_folder,
+        skip_existing=True,
+        export_excel=True
+    )
 
 
-print("    Scraping photos...", flush=True)
+def process_music():
+    """Scan, process, tag and rename music."""
 
-mod_photos.scrape_music_photos(
-    genre_path=music_folder,
-    skip_existing=True,
-    export_excel=True
-)
+    print("    Scanning music...", flush=True)
 
+    df1 = mod_lcl_ops.walk_folder(music_folder)
 
-print("    Scanning music...", flush=True)
+    if df1.empty:
+        print("    No MP3 files found.")
+        return
 
-df1 = mod_lcl_ops.walk_folder(music_folder)
-
-if df1.empty:
-    print("    No MP3 files found.")
-
-else:
     print("    Processing names...", flush=True)
 
     df1 = mod_lcl_ops.process_artists(df1)
@@ -95,9 +103,31 @@ else:
     df1 = mod_net_ops.update_years(df1)
 
     print("    Writing tags...", flush=True)
+
     mod_tagger.write_tags(df1)
 
     print("    Renaming folders...", flush=True)
+
     mod_lcl_ops.rename_path(df1, music_folder)
 
+
+def main():
+    """Run the complete music processing workflow."""
+
+    print("\n    Downloader started...", flush=True)
+
+    validate_paths()
+
+    download_music()
+
+    input("\n    Press Enter to continue...")
+
+    scrape_photos()
+
+    process_music()
+
     print("\n    Finished.", flush=True)
+
+
+if __name__ == "__main__":
+    main()

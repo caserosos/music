@@ -27,7 +27,6 @@ def write_tags(df1):
         col for col in required_columns
         if col not in df1.columns
     ]
-
     if missing:
         raise ValueError(
             f"Missing required columns: {', '.join(missing)}"
@@ -49,12 +48,7 @@ def write_tags(df1):
 
             if audio.tags is None:
                 audio.add_tags()
-
             tags = audio.tags
-
-            # Remove existing values before writing updated tags.
-            for frame in ("TPE1", "TPE2", "TALB", "TRCK", "TDRC", "TPOS"):
-                tags.delall(frame)
 
             artist = row["Artist"]
             album = row["Album"]
@@ -62,43 +56,58 @@ def write_tags(df1):
             year = row["Year"]
             disc_no = row["Disc_no"]
 
+            updates = []
+
             if pd.notna(artist) and str(artist).strip():
                 artist = str(artist).strip()
-                tags.add(TPE1(encoding=3, text=artist))
-                tags.add(TPE2(encoding=3, text=artist))
+                updates.extend([
+                    ("TPE1", TPE1(encoding=3, text=artist)),
+                    ("TPE2", TPE2(encoding=3, text=artist))
+                ])
 
             if pd.notna(album) and str(album).strip():
-                tags.add(TALB(
-                    encoding=3,
-                    text=str(album).strip()
+                updates.append((
+                    "TALB",
+                    TALB(encoding=3, text=str(album).strip())
                 ))
 
             if pd.notna(track_no) and str(track_no).strip():
                 track_no = str(track_no).strip()
 
                 if re.fullmatch(r"\d+", track_no):
-                    tags.add(TRCK(
-                        encoding=3,
-                        text=str(int(track_no))
+                    updates.append((
+                        "TRCK",
+                        TRCK(
+                            encoding=3,
+                            text=str(int(track_no))
+                        )
                     ))
 
             if pd.notna(disc_no) and str(disc_no).strip():
                 disc_no = str(disc_no).strip()
 
                 if re.fullmatch(r"\d+", disc_no):
-                    tags.add(TPOS(
-                        encoding=3,
-                        text=str(int(disc_no))
+                    updates.append((
+                        "TPOS",
+                        TPOS(
+                            encoding=3,
+                            text=str(int(disc_no))
+                        )
                     ))
 
             if pd.notna(year):
                 year = str(year).strip()
 
                 if re.fullmatch(r"(?:19|20)\d{2}", year):
-                    tags.add(TDRC(
-                        encoding=3,
-                        text=year
+                    updates.append((
+                        "TDRC",
+                        TDRC(encoding=3, text=year)
                     ))
+
+            # Remove existing values before writing updated tags.
+            for frame, new_tag in updates:
+                tags.delall(frame)
+                tags.add(new_tag)
 
             audio.save()
 
