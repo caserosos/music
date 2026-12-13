@@ -1,6 +1,6 @@
+
 #!/usr/bin/env /home/caser/PyVEnv/Py313/bin/python3
 # coding: utf-8
-
 # READS GENRE FILE AND LISTS CONTENTS AND CHECKS NEW ALBUMS
 
 import os
@@ -22,15 +22,14 @@ df1, df2 = mod_chck_new.check_music_collection(
     music_folder
 )
 
-output_file = os.path.join(
+Genre_lib = os.path.join(
     music_folder,
-    "New_albums.xlsx"
+    'New_albums.xlsx'
 )
 
-df2.to_excel(output_file, index=False)
-
-print(f"\n    New albums exported to: {output_file}")
-print(f"    Local albums: {len(df1)}")
-print(f"    New albums: {len(df2)}")
+mod_chck_new.export_to_excel(
+    df2,
+    Genre_lib
+)
 
 print("\n    Code is finished.")

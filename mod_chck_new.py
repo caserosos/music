@@ -3,6 +3,7 @@ import pandas as pd
 
 import mod_lcl_ops
 import mod_net_ops
+from openpyxl import load_workbook
 
 
 # ---------------------------------------------------------
@@ -315,3 +316,41 @@ def check_music_collection(music_folder, ytmusic=None):
     )
 
     return df1, df2
+
+
+# =========================================================
+# 9. EXPORT ALBUMS TO EXCEL WITH CLICKABLE LINKS
+# =========================================================
+
+def export_to_excel(df, output_file):
+
+    df.to_excel(output_file, index=False)
+
+    wb = load_workbook(output_file)
+    ws = wb.active
+
+    headers = {
+        cell.value: cell.column
+        for cell in ws[1]
+    }
+
+    link_column = headers.get("Album_URL")
+
+    if link_column:
+        for row in range(2, ws.max_row + 1):
+
+            cell = ws.cell(
+                row=row,
+                column=link_column
+            )
+
+            if cell.value:
+                cell.hyperlink = str(cell.value)
+                cell.style = "Hyperlink"
+
+    wb.save(output_file)
+
+    print(f"Excel file exported: {output_file}")
+
+    return output_file
+
