@@ -322,9 +322,36 @@ def check_music_collection(music_folder, ytmusic=None):
 # 9. EXPORT ALBUMS TO EXCEL WITH CLICKABLE LINKS
 # =========================================================
 
-def export_to_excel(df, output_file):
 
-    df.to_excel(output_file, index=False)
+# ---------------------------------------------------------
+# Export albums to Excel with clickable YouTube Music links
+# ---------------------------------------------------------
+
+def export_to_excel(df, output_file):
+    """
+    Export album collection to Excel with clickable YouTube Music links.
+    """
+
+    from openpyxl import load_workbook
+
+    df_export = df.copy()
+
+    if "Album_ID" not in df_export.columns:
+        raise ValueError(
+            "Missing required column: Album_ID"
+        )
+
+    df_export["Album_URL"] = df_export["Album_ID"].apply(
+        lambda album_id:
+            f"https://music.youtube.com/browse/{str(album_id).strip()}"
+            if pd.notna(album_id) and str(album_id).strip()
+            else ""
+    )
+
+    df_export.to_excel(
+        output_file,
+        index=False
+    )
 
     wb = load_workbook(output_file)
     ws = wb.active
@@ -334,19 +361,18 @@ def export_to_excel(df, output_file):
         for cell in ws[1]
     }
 
-    link_column = headers.get("Album_URL")
+    link_column = headers["Album_URL"]
 
-    if link_column:
-        for row in range(2, ws.max_row + 1):
+    for row in range(2, ws.max_row + 1):
 
-            cell = ws.cell(
-                row=row,
-                column=link_column
-            )
+        cell = ws.cell(
+            row=row,
+            column=link_column
+        )
 
-            if cell.value:
-                cell.hyperlink = str(cell.value)
-                cell.style = "Hyperlink"
+        if cell.value:
+            cell.hyperlink = cell.value
+            cell.style = "Hyperlink"
 
     wb.save(output_file)
 

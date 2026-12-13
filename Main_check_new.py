@@ -22,14 +22,18 @@ df1, df2 = mod_chck_new.check_music_collection(
     music_folder
 )
 
-Genre_lib = os.path.join(
+output_file = os.path.join(
     music_folder,
-    'New_albums.xlsx'
+    "New_albums.xlsx"
 )
 
 mod_chck_new.export_to_excel(
     df2,
-    Genre_lib
+    output_file
 )
+
+print(f"\n    New albums exported to: {output_file}")
+print(f"    Local albums: {len(df1)}")
+print(f"    New albums: {len(df2)}")
 
 print("\n    Code is finished.")
