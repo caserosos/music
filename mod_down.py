@@ -1,4 +1,4 @@
-#!/usr/bin/env /home/caser/Documents/Python/00PyVEnv/Py312/bin/python3
+#!/usr/bin/env /home/caser/PyVEnv/Py313/bin/python3
 # coding: utf-8
 ###!/usr/bin/env python3.10
 

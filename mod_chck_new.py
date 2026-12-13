@@ -1,446 +1,308 @@
-#!/usr/bin/env /home/caser/PyVEnv/Py313/bin/python3
-# coding: utf-8
-# mod_chck_new.py
 
-
-import re
-import unicodedata
 import pandas as pd
 
-from ytmusicapi import YTMusic
 import mod_lcl_ops
+import mod_net_ops
 
 
-# =========================================================
-# 1. PREPARE LOCAL MUSIC COLLECTION
-# =========================================================
+# ---------------------------------------------------------
+# Prepare local music collection
+# ---------------------------------------------------------
 
 def prepare_local_collection(music_folder):
+    """
+    Scan and process the local music collection.
+
+    Returns:
+        df1: Processed track-level DataFrame.
+    """
 
     df1 = mod_lcl_ops.walk_folder(music_folder)
 
     if df1 is None or df1.empty:
-        print("No local music files found.")
         return pd.DataFrame()
 
-    # Correct artist names
-    result = mod_lcl_ops.process_artists(df1)
-
-    if isinstance(result, pd.DataFrame):
-        df1 = result
-
-    # Correct album names
-    result = mod_lcl_ops.process_albums(df1)
-
-    if isinstance(result, pd.DataFrame):
-        df1 = result
+    df1 = mod_lcl_ops.process_artists(df1)
+    df1 = mod_lcl_ops.process_albums(df1)
 
     return df1
 
 
-# =========================================================
-# 2. CREATE DEDUPLICATED LOCAL ALBUM LIST
-# =========================================================
+# ---------------------------------------------------------
+# Extract unique local albums
+# ---------------------------------------------------------
 
 def get_local_albums(df1):
+    """
+    Create a unique list of local artist/album combinations.
+    """
 
     if df1 is None or df1.empty:
-        return pd.DataFrame()
+        return pd.DataFrame(columns=["Artist", "Album"])
 
-    required = [
-        "Artist_folder",
-        "Album_folder",
-        "Artist",
-        "Album"
+    required = ["Artist", "Album"]
+
+    missing = [
+        column for column in required
+        if column not in df1.columns
     ]
 
-    missing = [col for col in required if col not in df1.columns]
-
     if missing:
-        raise ValueError(f"Missing columns in df1: {missing}")
-
-    # One row per local artist/album folder combination
-    df_albums = (
-        df1[required]
-        .drop_duplicates(
-            subset=["Artist_folder", "Album_folder"]
-        )
-        .reset_index(drop=True)
-    )
-
-    return df_albums
-
-
-# =========================================================
-# 3. NORMALIZE ARTIST AND ALBUM NAMES
-# =========================================================
-
-def normalize_name(value):
-
-    if pd.isna(value):
-        return ""
-
-    value = str(value).strip().lower()
-
-    value = unicodedata.normalize("NFKD", value)
-
-    value = "".join(
-        c for c in value
-        if not unicodedata.combining(c)
-    )
-
-    value = re.sub(r"[^\w\s]", "", value)
-
-    value = re.sub(r"\s+", " ", value)
-
-    return value.strip()
-
-
-# =========================================================
-# 4. SEARCH YOUTUBE MUSIC FOR ARTIST
-# =========================================================
-
-
-def search_artist(yt, artist_name):
-
-    if not artist_name:
-        return None
-
-    try:
-
-        results = yt.search(
-            artist_name,
-            filter="artists",
-            limit=10
+        raise ValueError(
+            f"Missing required columns: {missing}"
         )
 
-        if not results:
-            print(f"    NO SEARCH RESULTS: {artist_name}")
-            return None
+    df_local = df1[["Artist", "Album"]].copy()
 
-        target = normalize_name(artist_name)
+    df_local = df_local.dropna(
+        subset=["Artist", "Album"]
+    )
 
-        print("    Artist search candidates:")
+    df_local["Artist"] = df_local["Artist"].astype(str).str.strip()
+    df_local["Album"] = df_local["Album"].astype(str).str.strip()
 
-        for item in results:
+    df_local = df_local[
+        (df_local["Artist"] != "") &
+        (df_local["Album"] != "")
+    ]
 
-            result_name = (
-                item.get("artist")
-                or item.get("title", "")
-            )
+    df_local = df_local.drop_duplicates().reset_index(drop=True)
 
-            artist_id = (
-                item.get("browseId")
-                or item.get("channelId")
-            )
-
-            print(
-                f"      {result_name} | {artist_id}"
-            )
-
-            if normalize_name(result_name) == target:
-
-                if artist_id:
-
-                    print("    EXACT MATCH FOUND")
-
-                    return {
-                        "artist_name": result_name,
-                        "artist_id": artist_id
-                    }
-
-        print(f"    NO EXACT MATCH: {artist_name}")
-
-        return None
-
-    except Exception as exc:
-
-        print(f"    SEARCH ERROR: {repr(exc)}")
-
-        return None
+    return df_local
 
 
-# =========================================================
-# 5. RETRIEVE ARTIST ALBUMS
-# =========================================================
+# ---------------------------------------------------------
+# Artist lookup
+# ---------------------------------------------------------
 
-
-def get_artist_albums(yt, artist_name):
+def search_artist(ytmusic, artist_name):
     """
-    Retrieve album records directly from the artist data.
-    Excludes singles and music videos.
+    Find an artist using mod_net_ops.
+
+    Returns:
+        Artist search result or None.
     """
 
-    artist = search_artist(yt, artist_name)
-
-    if not artist:
-        print(f"Artist not found: {artist_name}")
-        return []
-
-    artist_id = artist["artist_id"]
-
-    try:
-        artist_data = yt.get_artist(artist_id)
-    except Exception as exc:
-        print(f"Error retrieving artist {artist_name}: {exc}")
-        return []
-
-    albums_section = artist_data.get("albums") or {}
-    album_results = albums_section.get("results") or []
-
-    if not album_results:
-        print(f"No albums found for {artist_name}")
-        return []
-
-    records = []
-
-    for album in album_results:
-
-        album_title = album.get("title")
-        album_id = album.get("browseId")
-
-        if not album_title or not album_id:
-            continue
-
-        # Keep only records from the albums section.
-        records.append({
-            "Artist": artist_name,
-            "Album": album_title,
-            "Year": album.get("year"),
-            "Album_type": "Album",
-            "BrowseID": album_id,
-            "Album_URL": (
-                f"https://music.youtube.com/browse/{album_id}"
-            )
-        })
-
-    print(f"    Albums returned: {len(records)}")
-
-    return records
-
-'''
-
-def get_artist_albums(yt, artist_name):
-
-    artist = search_artist(yt, artist_name)
-
-    if artist is None:
-        return []
-
-    try:
-
-        artist_data = yt.get_artist(
-            artist["artist_id"]
-        )
-
-        print(f"\n--- ARTIST DATA: {artist_name} ---")
-
-        print("Top-level keys:")
-        print(artist_data.keys())
-
-        print("\nAlbums section:")
-        print(artist_data.get("albums"))
-
-        print("\nArtist data:")
-        print(artist_data)
-
-        return []
-
-    except Exception as exc:
-
-        print(f"ERROR: {repr(exc)}")
-        return []
-'''
-# =========================================================
-# 6. BUILD ONLINE ALBUM DATABASE (df2)
-# =========================================================
-
-
-def build_online_collection(df1, yt=None):
-
-    if df1 is None or df1.empty:
-        return pd.DataFrame()
-
-    if yt is None:
-        yt = YTMusic()
-
-    artists = (
-        df1["Artist"]
-        .dropna()
-        .astype(str)
-        .str.strip()
+    return mod_net_ops.search_artist(
+        ytmusic,
+        artist_name
     )
 
-    artists = artists[artists != ""].drop_duplicates().tolist()
 
-    print("\n====================================")
-    print(f"TOTAL ARTISTS TO SEARCH: {len(artists)}")
-    print("====================================")
+# ---------------------------------------------------------
+# Retrieve artist albums
+# ---------------------------------------------------------
 
-    all_albums = []
+def get_artist_albums(ytmusic, artist_name):
+    """
+    Search for an artist and retrieve their albums.
 
-    for index, artist in enumerate(artists, start=1):
+    Returns:
+        List of album dictionaries.
+    """
 
-        print(f"\n[{index}/{len(artists)}] SEARCHING: {artist}")
+    artist_data = search_artist(
+        ytmusic,
+        artist_name
+    )
 
-        try:
+    if not artist_data:
+        return []
 
-            albums = get_artist_albums(yt, artist)
+    artist_id = artist_data.get("browseId")
 
-            print(f"    Albums returned: {len(albums)}")
+    if not artist_id:
+        return []
 
-            if albums:
-                all_albums.extend(albums)
-            else:
-                print(f"    WARNING: No albums found for {artist}")
+    albums = mod_net_ops.get_artist_albums(
+        ytmusic,
+        artist_id
+    )
 
-        except Exception as exc:
+    return albums or []
 
-            print(f"    ERROR: {artist}: {repr(exc)}")
 
-    print("\n====================================")
-    print(f"TOTAL ALBUMS COLLECTED: {len(all_albums)}")
-    print("====================================")
+# ---------------------------------------------------------
+# Build online collection
+# ---------------------------------------------------------
+
+def build_online_collection(df1, ytmusic=None):
+    """
+    Retrieve online albums for all unique local artists.
+
+    Returns:
+        DataFrame with Artist, Album, Year and Album_ID.
+    """
 
     columns = [
         "Artist",
         "Album",
         "Year",
-        "Album_type",
-        "BrowseID",
-        "Album_URL"
+        "Album_ID"
     ]
 
-    df2 = pd.DataFrame(all_albums, columns=columns)
-
-    if not df2.empty:
-
-        print("\nARTISTS IN ONLINE RESULTS:")
-        print(df2["Artist"].drop_duplicates().to_list())
-
-        df2 = df2.drop_duplicates(
-            subset=["BrowseID"]
-        ).reset_index(drop=True)
-
-    return df2
-
-
-
-# =========================================================
-# 7. COMPARE LOCAL AND ONLINE ALBUMS
-# =========================================================
-
-def compare_collections(df1, df2):
-
     if df1 is None or df1.empty:
-        return df2.copy()
+        return pd.DataFrame(columns=columns)
 
-    if df2 is None or df2.empty:
+    if ytmusic is None:
+        ytmusic = mod_net_ops.init_ytmusic()
 
-        df2 = pd.DataFrame(columns=[
-            "Artist",
-            "Album",
-            "Year",
-            "Album_type",
-            "BrowseID",
-            "Album_URL"
-        ])
-
-        df2["Status"] = pd.Series(dtype="object")
-
-        return df2
-
-    # Create local artist/album lookup
-    local_albums = set()
-
-    for _, row in df1.iterrows():
-
-        artist = normalize_name(row.get("Artist"))
-        album = normalize_name(row.get("Album"))
-
-        if artist and album:
-
-            local_albums.add(
-                (artist, album)
-            )
-
-    df2 = df2.copy()
-
-    # Compare each online album with local collection
-    df2["Status"] = df2.apply(
-
-        lambda row: (
-
-            "exists"
-
-            if (
-
-                normalize_name(row["Artist"]),
-
-                normalize_name(row["Album"])
-
-            ) in local_albums
-
-            else "new"
-
-        ),
-
-        axis=1
+    local_artists = (
+        df1["Artist"]
+        .dropna()
+        .astype(str)
+        .str.strip()
+        .unique()
     )
 
-    return df2
+    records = []
+
+    for artist_name in local_artists:
+
+        if not artist_name:
+            continue
+
+        albums = get_artist_albums(
+            ytmusic,
+            artist_name
+        )
+
+        for album in albums:
+
+            album_name = album.get("title")
+
+            if not album_name:
+                continue
+
+            album_id = album.get("browseId")
+
+            album_year = mod_net_ops.extract_year(album)
+
+            records.append({
+                "Artist": artist_name,
+                "Album": album_name,
+                "Year": album_year,
+                "Album_ID": album_id
+            })
+
+    df_online = pd.DataFrame(
+        records,
+        columns=columns
+    )
+
+    if not df_online.empty:
+        df_online = df_online.drop_duplicates(
+            subset=["Artist", "Album"]
+        ).reset_index(drop=True)
+
+    return df_online
 
 
-# =========================================================
-# 8. MAIN WORKFLOW
-# =========================================================
+# ---------------------------------------------------------
+# Compare local and online collections
+# ---------------------------------------------------------
 
-def check_music_collection(music_folder, yt=None):
+def compare_collections(df1, df2):
+    """
+    Compare online albums against the local collection.
 
-    print("\n--- LOCAL MUSIC SCAN ---")
+    Status:
+        Existing - album already exists locally.
+        New      - album is missing locally.
 
-    # Read all local MP3 files
+    Returns:
+        Online album DataFrame with comparison columns.
+    """
+
+    if df2 is None or df2.empty:
+        return pd.DataFrame(
+            columns=[
+                "Artist",
+                "Album",
+                "Year",
+                "Album_ID",
+                "Status",
+                "Is_New"
+            ]
+        )
+
+    df_online = df2.copy()
+
+    if df1 is None or df1.empty:
+        df_online["Status"] = "New"
+        df_online["Is_New"] = True
+        return df_online
+
+    df_local = get_local_albums(df1)
+
+    local_album_keys = set()
+
+    for _, row in df_local.iterrows():
+
+        key = (
+            mod_net_ops.normalize_name(row["Artist"]),
+            mod_net_ops.normalize_name(row["Album"])
+        )
+
+        local_album_keys.add(key)
+
+    statuses = []
+
+    for _, row in df_online.iterrows():
+
+        key = (
+            mod_net_ops.normalize_name(row["Artist"]),
+            mod_net_ops.normalize_name(row["Album"])
+        )
+
+        if key in local_album_keys:
+            statuses.append("Existing")
+        else:
+            statuses.append("New")
+
+    df_online["Status"] = statuses
+    df_online["Is_New"] = df_online["Status"] == "New"
+
+    return df_online
+
+
+# ---------------------------------------------------------
+# Main collection check
+# ---------------------------------------------------------
+
+def check_music_collection(music_folder, ytmusic=None):
+    """
+    Main workflow.
+
+    1. Scan local music collection.
+    2. Extract unique local albums.
+    3. Retrieve online albums from YouTube Music.
+    4. Compare online and local collections.
+
+    Returns:
+        df1: Processed local track collection.
+        df2: Online albums with Existing/New status.
+    """
+
+    # 1. Prepare local collection
     df1 = prepare_local_collection(music_folder)
 
     if df1.empty:
-
-        print("Local collection is empty.")
-
         return df1, pd.DataFrame()
 
-    print(f"Local tracks: {len(df1)}")
+    # 2. Extract local albums
+    df_local = get_local_albums(df1)
 
-    # Create deduplicated local album list
-    df_albums = get_local_albums(df1)
-
-    print(f"Local albums: {len(df_albums)}")
-
-    print("\n--- YOUTUBE MUSIC SEARCH ---")
-
-    # Retrieve online albums
-    df2 = build_online_collection(
-        df1,
-        yt=yt
+    # 3. Retrieve online collection
+    df_online = build_online_collection(
+        df_local,
+        ytmusic=ytmusic
     )
-    df2.to_excel('trial.xlsx')
-    print(f"Online albums: {len(df2)}")
 
-    print("\n--- COLLECTION COMPARISON ---")
-
-    # Compare online albums with local albums
+    # 4. Compare collections
     df2 = compare_collections(
-        df_albums,
-        df2
+        df_local,
+        df_online
     )
-
-    if not df2.empty:
-
-        print("\nComparison summary:")
-
-        print(
-            df2["Status"].value_counts()
-        )
-
-    print("\n--- COMPLETE ---")
 
     return df1, df2

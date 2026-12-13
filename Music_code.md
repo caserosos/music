@@ -1,0 +1,318 @@
+# Y26P01_YTmusic_m_dwl/
+
+  - Main_check_new.py
+    - input music_folder
+    - call mod_chck_new.check_music_collection(music_folder)
+      - def check_music_collection(music_folder, ytmusic=None)
+        - call prepare_local_collection(music_folder)
+          - call mod_lcl_ops.walk_folder(music_folder)
+          - call mod_lcl_ops.process_artists(df1)
+          - call mod_lcl_ops.process_albums(df1)
+        - call get_local_albums(df1)
+        - call build_online_collection(df1, ytmusic)
+          - call mod_net_ops.init_ytmusic()
+          - loop unique artists
+            - call get_artist_albums(ytmusic, artist_name)
+              - call search_artist(ytmusic, artist_name)
+                - call mod_net_ops.search_artist()
+              - call mod_net_ops.get_artist_albums()
+                - call mod_net_ops.get_artist()
+        - call compare_collections(df1, df_online)
+          - call mod_net_ops.normalize_name()
+          - identify existing albums
+          - identify new albums
+    - receive df1, df2
+    - export df2 to New_albums.xlsx
+
+  - Main_dwl.py
+    - define music_folder
+    - define NUM_WORKERS
+    - create download Queue
+    - start worker threads
+      - call mod_down.worker(q)
+        - initialize YoutubeDL
+        - get URL from Queue
+        - download music
+        - process Queue task
+        - stop on None sentinel
+    - input YouTube Music URLs
+    - add URLs to Queue
+    - stop workers
+    - wait for downloads to finish
+    - wait for user confirmation
+    - call mod_lcl_ops.walk_folder(music_folder)
+    - call mod_lcl_ops.process_artists(df1)
+    - call mod_lcl_ops.process_albums(df1)
+    - call mod_lcl_ops.process_year(df1)
+    - call mod_net_ops.add_album_year(df1)
+      - call mod_net_ops.get_album_year()
+        - call mod_net_ops.search_album()
+        - call mod_net_ops.get_album()
+        - call mod_net_ops.extract_year()
+    - call mod_net_ops.update_years(df1)
+    - call mod_tagger.write_tags(df1)
+    - call mod_lcl_ops.rename_path(df1, music_folder)
+
+  - Main_ldwl.py
+    - define music_folder
+    - define link_file
+    - define NUM_WORKERS
+    - call mod_lcl_ops.read_links(link_file)
+    - create download Queue
+    - add links to Queue
+    - start worker threads
+      - call mod_down.worker(q)
+        - initialize YoutubeDL
+        - get URL from Queue
+        - download music
+        - process Queue task
+        - stop on None sentinel
+    - wait for downloads to finish
+    - wait for user confirmation
+    - call mod_photos.scrape_music_photos(music_folder)
+      - call mod_lcl_ops.walk_folder()
+      - call mod_lcl_ops.process_artists()
+      - call mod_lcl_ops.process_albums()
+      - call mod_net_ops.init_ytmusic()
+      - call mod_photos.scrape_artist_photo()
+      - call mod_photos.scrape_album_photo()
+      - call mod_photos.export_photo_report()
+    - call mod_lcl_ops.walk_folder(music_folder)
+    - call mod_lcl_ops.process_artists(df1)
+    - call mod_lcl_ops.process_albums(df1)
+    - call mod_lcl_ops.process_year(df1)
+    - call mod_net_ops.add_album_year(df1)
+    - call mod_net_ops.update_years(df1)
+    - call mod_tagger.write_tags(df1)
+    - call mod_lcl_ops.rename_path(df1, music_folder)
+
+  - Main_tag.py
+    - input music_folder
+    - call mod_lcl_ops.walk_folder(music_folder)
+    - call mod_lcl_ops.process_artists(df1)
+    - call mod_lcl_ops.process_albums(df1)
+    - call mod_lcl_ops.process_year(df1)
+    - call mod_net_ops.add_album_year(df1)
+      - call mod_net_ops.get_album_year()
+        - call mod_net_ops.search_album()
+        - call mod_net_ops.get_album()
+        - call mod_net_ops.extract_year()
+    - call mod_net_ops.update_years(df1)
+    - call mod_tagger.write_tags(df1)
+    - call mod_lcl_ops.rename_path(df1, music_folder)
+
+  - Main_photos.py
+    - def main()
+      - input genre_path
+      - validate folder path
+      - call mod_photos.scrape_music_photos(genre_path)
+        - call mod_lcl_ops.walk_folder()
+        - call mod_lcl_ops.process_artists()
+        - call mod_lcl_ops.process_albums()
+        - call mod_net_ops.init_ytmusic()
+        - call mod_photos.scrape_artist_photo()
+        - call mod_photos.scrape_album_photo()
+        - call mod_photos.export_photo_report()
+    - execute main()
+
+  - mod_chck_new.py
+    - def prepare_local_collection(music_folder)
+      - call mod_lcl_ops.walk_folder()
+      - call mod_lcl_ops.process_artists()
+      - call mod_lcl_ops.process_albums()
+    - def get_local_albums(df1)
+      - select Artist and Album
+      - remove duplicates
+    - def search_artist(ytmusic, artist_name)
+      - call mod_net_ops.search_artist()
+    - def get_artist_albums(ytmusic, artist_name)
+      - call search_artist()
+      - call mod_net_ops.get_artist_albums()
+    - def build_online_collection(df1, ytmusic=None)
+      - call mod_net_ops.init_ytmusic()
+      - loop unique artists
+        - call get_artist_albums()
+      - collect online album names and years
+    - def compare_collections(df1, df2)
+      - call mod_net_ops.normalize_name()
+      - compare local and online artist/album names
+      - assign Existing or New status
+    - def check_music_collection(music_folder, ytmusic=None)
+      - call prepare_local_collection()
+      - call get_local_albums()
+      - call build_online_collection()
+      - call compare_collections()
+      - return df1, df2
+
+  - mod_down.py
+    - define playlist_cnt
+    - define music_folder
+    - define YDL_OPTS
+    - def worker(q)
+      - initialize YoutubeDL
+      - loop Queue tasks
+        - get URL from Queue
+        - check for None sentinel
+        - download URL
+        - mark task complete
+      - stop worker
+
+  - mod_lcl_ops.py
+    - def read_links(file_path)
+      - open text file
+      - read URLs
+      - remove blank lines
+      - return links
+    - def walk_folder(music_folder)
+      - recursively scan folders
+      - identify MP3 files
+      - extract Artist_folder
+      - extract Album_folder
+      - extract Sublevel_folders
+      - extract Trackname
+      - extract Fullpath
+      - extract Extension
+      - extract Track_no
+      - build DataFrame
+    - def process_artists(df1)
+      - copy Artist_folder to Artist
+      - remove invalid entries
+      - normalize text
+      - return df1
+    - def process_albums(df1)
+      - copy Album_folder to Album
+      - remove leading year/text
+      - remove unwanted text and characters
+      - normalize text
+      - return df1
+    - def process_year(df1)
+      - extract year from Album_folder
+      - fill missing years with 9999
+      - return df1
+    - def rename_path(df1, music_folder)
+      - build new album folder names
+      - use Artist, Year and Album
+      - remove duplicate folder names
+      - rename artist folders
+      - rename album folders
+      - update paths
+
+  - mod_net_ops.py
+    - def init_ytmusic()
+      - initialize YTMusic
+      - return client
+    - def normalize_name(value)
+      - lowercase text
+      - normalize Unicode
+      - remove accents
+      - remove punctuation
+      - normalize spaces
+      - return normalized name
+    - def search_artist(ytmusic, artist_name)
+      - search YouTube Music artists
+      - compare normalized artist names
+      - return matching artist result
+    - def get_artist(ytmusic, artist_id)
+      - retrieve artist details
+      - return artist data
+    - def get_artist_albums(ytmusic, artist_id)
+      - call get_artist()
+      - retrieve artist album list
+      - return albums
+    - def search_album(ytmusic, artist_name, album_name)
+      - search YouTube Music albums
+      - compare normalized album names
+      - check artist match
+      - return matching album result
+    - def get_album(ytmusic, album_id)
+      - retrieve album details
+      - return album data
+    - def extract_year(album_data)
+      - read year or release date
+      - extract four-digit year
+      - return year or None
+    - def get_album_year(ytmusic, artist_name, album_name)
+      - call search_album()
+      - call get_album()
+      - call extract_year()
+      - return album year
+    - def add_album_year(df1, ytmusic=None)
+      - initialize YTMusic if needed
+      - loop unique artist/album combinations
+      - call get_album_year()
+      - add Album_year column
+      - return df1
+    - def update_years(df1)
+      - check existing Year
+      - replace missing or 9999 years
+      - use Album_year
+      - return df1
+
+  - mod_photos.py
+    - define ARTIST_IMAGE
+    - define ALBUM_IMAGE
+    - define REPORT_FILE
+    - define SKIP_EXISTING
+    - define IMAGE_TIMEOUT
+    - def find_existing_photo(folder)
+      - check preferred image filenames
+      - check supported image extensions
+      - return existing image or None
+    - def get_best_thumbnail(data)
+      - read thumbnails
+      - sort by image dimensions
+      - return largest thumbnail URL
+    - def download_photo(url, destination)
+      - request image
+      - validate response
+      - open image with Pillow
+      - convert to RGB
+      - save JPEG
+    - def scrape_artist_photo(ytmusic, artist_path, artist_name, skip_existing)
+      - call find_existing_photo()
+      - call mod_net_ops.search_artist()
+      - call mod_net_ops.get_artist()
+      - call get_best_thumbnail()
+      - call download_photo()
+    - def scrape_album_photo(ytmusic, album_path, artist_name, album_name, skip_existing)
+      - call find_existing_photo()
+      - call mod_net_ops.search_album()
+      - call mod_net_ops.get_album()
+      - call get_best_thumbnail()
+      - call download_photo()
+    - def get_folder_paths(music_folder, row)
+      - resolve artist folder
+      - resolve album folder
+      - resolve sublevel folder
+      - return artist_path, album_path
+    - def export_photo_report(df, music_folder)
+      - export DataFrame to Excel
+      - format worksheet
+      - save report
+    - def scrape_music_photos(genre_path, skip_existing, export_excel)
+      - validate folder
+      - call mod_lcl_ops.walk_folder()
+      - call mod_lcl_ops.process_artists()
+      - call mod_lcl_ops.process_albums()
+      - initialize YTMusic through mod_net_ops.init_ytmusic()
+      - create artist and album caches
+      - loop unique artist/album folders
+        - call get_folder_paths()
+        - call scrape_artist_photo()
+        - call scrape_album_photo()
+      - call export_photo_report()
+      - return photo report DataFrame
+
+  - mod_tagger.py
+    - def write_tags(df1)
+      - validate required columns
+      - loop MP3 files
+        - open MP3 file
+        - create ID3 tags if missing
+        - write TPE1 Artist
+        - write TPE2 Assg_artist
+        - write TALB Album
+        - write TRCK Track_no
+        - write TDRC Year
+        - save MP3 tags
+      - report completion
