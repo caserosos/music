@@ -1,4 +1,3 @@
-
 #!/usr/bin/env /home/caser/PyVEnv/Py313/bin/python3
 # coding: utf-8
 
@@ -101,7 +100,7 @@ def process_music():
     ytmusic = mod_net_ops.init_ytmusic()
     df1 = mod_net_ops.add_album_year(df1, ytmusic)
     df1 = mod_net_ops.update_years(df1)
-
+    _ = input('press enter to revise tags and folder names')
     print("    Writing tags...", flush=True)
 
     mod_tagger.write_tags(df1)
